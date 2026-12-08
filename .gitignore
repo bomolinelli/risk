@@ -4,3 +4,4 @@ venv
 *.swp
 *.swi
 __pycache__
+venv

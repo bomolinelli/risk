@@ -1,3 +1,5 @@
+from collections import namedtuple, deque
+import heapdict
 import os
 import random
 from collections import namedtuple
@@ -111,6 +113,12 @@ class Board(object):
         Returns:
             bool: True if the input path is valid
         '''
+        if len(set(path)) != len(path):
+            return False
+        for current, nxt in zip(path, path[1:]):
+            if nxt not in risk.definitions.territory_neighbors[current]:
+                return False
+        return True
 
     
     def is_valid_attack_path(self, path):
@@ -130,6 +138,15 @@ class Board(object):
         Returns:
             bool: True if the path is an attack path
         '''
+        if len(path) < 2:
+            return False
+        if not self.is_valid_path(path):
+            return False
+        attacker = self.owner(path[0])
+        for territory in path[1:]:
+            if self.owner(territory) == attacker:
+                return False
+        return True
 
 
     def cost_of_attack_path(self, path):
@@ -143,6 +160,7 @@ class Board(object):
         Returns:
             bool: the number of enemy armies in the path
         '''
+        return sum(self.armies(territory) for territory in path[1:])
 
 
     def shortest_path(self, source, target):
@@ -161,6 +179,18 @@ class Board(object):
         Returns:
             [int]: a valid path between source and target that has minimum length; this path is guaranteed to exist
         '''
+        paths = {source: [source]}
+        queue = deque([source])
+        visited = {source}
+        while queue:
+            current = queue.popleft()
+            if current == target:
+                return paths[current]
+            for neighbor in risk.definitions.territory_neighbors[current]:
+                if neighbor not in visited:
+                    paths[neighbor] = paths[current] + [neighbor]
+                    visited.add(neighbor)
+                    queue.append(neighbor)
 
 
     def can_fortify(self, source, target):
@@ -176,6 +206,20 @@ class Board(object):
         Returns:
             bool: True if reinforcing the target from the source territory is a valid move
         '''
+        player = self.owner(source)
+        if self.owner(target) != player:
+            return False
+        queue = deque([source])
+        visited = {source}
+        while queue:
+            current = queue.popleft()
+            if current == target:
+                return True
+            for neighbor in risk.definitions.territory_neighbors[current]:
+                if neighbor not in visited and self.owner(neighbor) == player:
+                    visited.add(neighbor)
+                    queue.append(neighbor)
+        return False
 
 
     def cheapest_attack_path(self, source, target):
@@ -191,6 +235,27 @@ class Board(object):
         Returns:
             [int]: a list of territory_ids representing the valid attack path; if no path exists, then it returns None instead
         '''
+        attacker = self.owner(source)
+        paths = {source: [source]}
+        pq = heapdict.heapdict()
+        pq[source] = 0
+        visited = {source}
+        while pq:
+            current, current_cost = pq.popitem()
+            if current == target and current != source:
+                return paths[current]
+            for neighbor in risk.definitions.territory_neighbors[current]:
+                if neighbor in visited or self.owner(neighbor) == attacker:
+                    continue
+                new_cost = current_cost + self.armies(neighbor)
+                if neighbor not in pq:
+                    paths[neighbor] = paths[current] + [neighbor]
+                    pq[neighbor] = new_cost
+                elif new_cost < pq[neighbor]:
+                    paths[neighbor] = paths[current] + [neighbor]
+                    pq[neighbor] = new_cost
+            visited.add(current)
+        return None
 
 
     def can_attack(self, source, target):
@@ -202,6 +267,7 @@ class Board(object):
         Returns:
             bool: True if a valid attack path exists between source and target; else False
         '''
+        return self.cheapest_attack_path(source, target) is not None
 
 
     # ======================= #
